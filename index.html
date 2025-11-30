@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Smart Fertilizer Recommendation</title>
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort.min.js"></script>
+    <style>
+      body {
+        font-family: Arial;
+        max-width: 600px;
+        margin: auto;
+        padding: 20px;
+      }
+      label {
+        display: block;
+        margin: 10px 0 5px;
+      }
+      input,
+      select {
+        width: 100%;
+        padding: 8px;
+      }
+      button {
+        padding: 10px;
+        background: #4caf50;
+        color: white;
+        border: none;
+        cursor: pointer;
+        width: 100%;
+      }
+      #result {
+        margin-top: 20px;
+        padding: 10px;
+        border: 1px solid #ddd;
+        background: #f9f9f9;
+      }
+      .loading {
+        color: #666;
+      }
+      .error {
+        color: red;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Smart Fertilizer Recommendation System</h1>
+    <p>
+      Enter details and click Recommend. Runs 100% in your browser (no
+      server/Python)!
+    </p>
+
+    <label for="crop">Select Crop:</label>
+    <select id="crop">
+      <option value="0">apple</option>
+      <option value="1">banana</option>
+      <option value="2">blackgram</option>
+      <option value="3">chickpea</option>
+      <option value="4">coconut</option>
+      <option value="5">coffee</option>
+      <option value="6">cotton</option>
+      <option value="7">grapes</option>
+      <option value="8">jute</option>
+      <option value="9">kidneybeans</option>
+      <option value="10">lentil</option>
+      <option value="11">maize</option>
+      <option value="12">mango</option>
+      <option value="13">mothbeans</option>
+      <option value="14">mungbean</option>
+      <option value="15">muskmelon</option>
+      <option value="16">orange</option>
+      <option value="17">papaya</option>
+      <option value="18">pigeonpeas</option>
+      <option value="19">pomegranate</option>
+      <option value="20">rice</option>
+      <option value="21">watermelon</option>
+    </select>
+
+    <label for="temperature">Temperature (°C):</label>
+    <input
+      type="number"
+      id="temperature"
+      value="25"
+      min="10"
+      max="45"
+      step="0.1"
+    />
+
+    <label for="humidity">Humidity (%):</label>
+    <input
+      type="number"
+      id="humidity"
+      value="70"
+      min="20"
+      max="100"
+      step="0.1"
+    />
+
+    <label for="ph">Soil pH:</label>
+    <input type="number" id="ph" value="6.5" min="3.5" max="9.5" step="0.1" />
+
+    <label for="rainfall">Rainfall (mm):</label>
+    <input
+      type="number"
+      id="rainfall"
+      value="200"
+      min="50"
+      max="400"
+      step="0.1"
+    />
+
+    <button onclick="recommend()">Recommend Fertilizer</button>
+    <div id="result" class="loading">
+      Loading models... (first time takes 5-10s)
+    </div>
+
+    <script>
+      let sessionN, sessionP, sessionK;
+
+      // Load all 3 models with explicit WASM
+      async function loadModels() {
+        if (!sessionN) {
+          try {
+            const options = { executionProviders: ["wasm"] };
+            sessionN = await ort.InferenceSession.create(
+              "./n_model.onnx",
+              options
+            );
+            sessionP = await ort.InferenceSession.create(
+              "./p_model.onnx",
+              options
+            );
+            sessionK = await ort.InferenceSession.create(
+              "./k_model.onnx",
+              options
+            );
+            document.getElementById("result").innerHTML =
+              "Models loaded! Click Recommend to predict.";
+          } catch (error) {
+            document.getElementById(
+              "result"
+            ).innerHTML = `<span class="error">Load error: ${error.message}</span><br>Check console (F12). Ensure .onnx files are in folder.`;
+            console.error("Model load error:", error);
+          }
+        }
+      }
+
+      async function recommend() {
+        try {
+          await loadModels();
+          const cropCode = parseFloat(document.getElementById("crop").value);
+          const temp = parseFloat(document.getElementById("temperature").value);
+          const hum = parseFloat(document.getElementById("humidity").value);
+          const ph = parseFloat(document.getElementById("ph").value);
+          const rain = parseFloat(document.getElementById("rainfall").value);
+
+          const inputArray = new Float32Array([temp, hum, ph, rain, cropCode]);
+          const inputTensor = new ort.Tensor("float32", inputArray, [1, 5]);
+
+          // Run 3 inferences
+          const feeds = { float_input: inputTensor };
+          const [nRes, pRes, kRes] = await Promise.all([
+            sessionN.run(feeds),
+            sessionP.run(feeds),
+            sessionK.run(feeds),
+          ]);
+
+          // FIXED: Use 'variable' as output name (standard for single-output ONNX)
+          const N = nRes.variable.data[0].toFixed(1);
+          const P = pRes.variable.data[0].toFixed(1);
+          const K = kRes.variable.data[0].toFixed(1);
+
+          document.getElementById("result").innerHTML = `
+                    <b>Recommended Dosage per Hectare:</b><br>
+                    Nitrogen (N): ${N} kg → Urea (46% N): ${(N / 0.46).toFixed(
+            1
+          )} kg<br>
+                    Phosphorus (P): ${P} kg → DAP (46% P): ${(P / 0.46).toFixed(
+            1
+          )} kg<br>
+                    Potassium (K): ${K} kg → MOP (60% K): ${(K / 0.6).toFixed(
+            1
+          )} kg
+                `;
+        } catch (error) {
+          document.getElementById(
+            "result"
+          ).innerHTML = `<span class="error">Prediction error: ${error.message}</span><br>Check console (F12) for details.`;
+          console.error("Prediction error:", error);
+        }
+      }
+
+      // Pre-load on page load
+      loadModels();
+    </script>
+  </body>
+</html>
